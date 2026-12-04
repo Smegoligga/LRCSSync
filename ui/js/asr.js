@@ -5,7 +5,7 @@ const LIB_VERSION = '3.8.1';
 const CDN = `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${LIB_VERSION}/dist/`;
 
 export const MODELS = {
-  tiny: { id: 'Xenova/whisper-tiny', label: 'Tiny (about 40 MB, fastest)' },
+  tiny: { id: 'Xenova/whisper-tiny', label: 'Tiny (about 40 MB, fastest, often wrong on music)' },
   base: { id: 'Xenova/whisper-base', label: 'Base (about 80 MB)' },
   small: { id: 'Xenova/whisper-small', label: 'Small (about 250 MB, most accurate)' },
 };
@@ -95,16 +95,26 @@ export async function transcribeWith(runPiece, samples, { onProgress, onChunk, s
     }
     const loop = findLoop(got);
     if (loop == null) {
-      // the model stopped early although there's still singing in this piece: listen to the rest on its own
-      const last = got.length ? got[got.length - 1].end : from / SR * 1000;
-      const left = sungBetween(regions, last + 300, to / SR * 1000 - 1500);
-      if (depth < 2 && left > 3000 && to - (last / 1000) * SR > 5 * SR) {
-        const firstSung = regions.find(r => r[1] > last + 300);
-        const resume = Math.round((Math.max(last + 300, firstSung ? firstSung[0] - 300 : last) / 1000) * SR);
-        const more = await listenPiece(resume, to, depth + 1);
-        return got.concat(more.filter(w => w.start >= last));
+      if (depth >= 2 || !regions) return got;
+      // singing the model skipped (before the first word, after the last, or a long hole): listen to it on its own
+      const ms = x => Math.round((x / 1000) * SR);
+      const holes = [];
+      const a0 = from / SR * 1000, b0 = to / SR * 1000;
+      const edges = [a0, ...got.flatMap(w => [w.start, w.end]), b0];
+      for (let i = 0; i + 1 < edges.length; i += 2) {
+        const a = edges[i] + (i ? 300 : 0), b = edges[i + 1] - (i + 2 < edges.length ? 300 : 1500);
+        if (sungBetween(regions, a, b) > 3000) {
+          const first = regions.find(r => r[1] > a);
+          holes.push([Math.max(a, first ? first[0] - 300 : a), b + (i + 2 < edges.length ? 300 : 1500)]);
+        }
       }
-      return got;
+      let out = got;
+      for (const [a, b] of holes) {
+        if (ms(b) - ms(a) < 4 * SR) continue;
+        const more = await listenPiece(Math.max(from, ms(a)), Math.min(to, ms(b)), depth + 1);
+        out = out.concat(more.filter(w => !out.some(o => Math.abs(o.start - w.start) < 200)));
+      }
+      return out.sort((x, y) => x.start - y.start);
     }
     const kept = got.slice(0, loop.keep);
     const resume = Math.max(from + SR, Math.round((loop.at / 1000) * SR));
