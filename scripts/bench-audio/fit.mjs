@@ -32,7 +32,7 @@ for (const dir of process.argv.slice(2)) {
       let fit = fitTiming(theirs, voice.level, 10, { durationHintMs: Math.abs(offset) + (scale !== 1 ? 2000 : 0) });
       if (fit.better && !process.env.NO_REFINE) fit = refineFit(theirs, voice.starts, fit);
       const lines = theirs.map(l => ({ text: l.text, t: fit.better ? applyFit(l.t, fit) : l.t }));
-      snapLines(lines, voice, 250, nearestSnap);
+      snapLines(lines, voice, fit.better ? 600 : 250, nearestSnap);
       const e = lines.map((l, i) => Math.abs(l.t - truth.lines[i].t));
       errs.push(...e);
       cases[kind].push(...e);

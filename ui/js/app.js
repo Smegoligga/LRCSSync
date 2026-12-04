@@ -655,6 +655,8 @@ function autoFit({ hintSec = 0, quiet = false } = {}) {
   if (!f.better) { if (!quiet && hintSec) toast('The timing already fits this recording', 2500); return false; }
   history.push(state.doc);
   for (const l of state.doc.lines) l.t = applyFit(l.t, f);
+  // the fit moves everything together; each line then goes onto the start of singing nearest to it
+  snapLines(state.doc.lines, state.voice, 600, nearestSnap);
   setDirty(true);
   renderList();
   timeline.request();
