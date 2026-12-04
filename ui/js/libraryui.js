@@ -82,7 +82,7 @@ async function load(chooser) {
   rows = got.rows.map((r, i) => ({ ...r, id: i, status: r.error ? 'error' : undefined, message: r.error || undefined }));
   run = null;
   const has = rows.filter(r => r.lyrics || r.lrc).length;
-  $('libStats').textContent = `${rows.length} songs${has ? `, ${has} already have lyrics` : ''}. ${modeNote()}`;
+  $('libStats').textContent = `${rows.length} song${rows.length === 1 ? '' : 's'}${has ? `, ${has} already ${has === 1 ? 'has' : 'have'} lyrics` : ''}. ${modeNote()}`;
   $('libStart').disabled = !rows.length;
   $('libZip').hidden = true;
   render();
@@ -163,7 +163,8 @@ const visible = r => filter === 'all' || (filter === 'found' ? ['found', 'saved'
 function chip(r) {
   let l = LABEL[r.status] || '';
   if ((r.status === 'found' || r.status === 'check' || r.status === 'saved') && r.match) l = (r.status === 'saved' ? 'Saved' : r.status === 'check' ? 'Check' : 'Found') + (r.synced ? ' · synced' : ' · text');
-  return `<span class="lchip st-${r.status || 'new'}">${esc(l || (r.lyrics ? 'Has lyrics' : r.lrc ? 'Has .lrc' : ''))}</span>`;
+  l = l || (r.lyrics ? 'Has lyrics' : r.lrc ? 'Has .lrc' : '');
+  return l ? `<span class="lchip st-${r.status || 'new'}">${esc(l)}</span>` : '<span class="lchip empty"></span>';
 }
 
 function rowHtml(r) {

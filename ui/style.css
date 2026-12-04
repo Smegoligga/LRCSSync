@@ -190,6 +190,7 @@ label.chk { display: flex; gap: 6px; align-items: center; color: var(--muted); f
 .lact { display: flex; gap: 4px; }
 .lact button { min-height: 26px; padding: 2px 9px; font-size: 12px; }
 .lchip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #2a3045; color: var(--muted); text-align: center; white-space: nowrap; }
+.lchip.empty { background: none; }
 .lchip.st-found, .lchip.st-saved { background: rgba(94,230,193,.15); color: var(--voice); }
 .lchip.st-check, .lchip.st-unsure { background: rgba(255,180,84,.16); color: var(--warn); }
 .lchip.st-none, .lchip.st-error { background: rgba(255,107,125,.14); color: var(--danger); }
@@ -272,6 +273,8 @@ a { color: var(--accent-hi); }
   .brand span { display: none; }
   #btnEmbed, #btnLibrary { display: none; }
   .lrow { grid-template-columns: 1fr; gap: 2px; }
+  .lchip { justify-self: start; }
+  .lchip.empty { display: none; }
   .lchoices { padding-left: 6px; }
   #btnLyrics, #btnSyncAll { padding: 6px 9px; }
   .file { order: 3; flex-basis: 100%; font-size: 12px; }
