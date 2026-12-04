@@ -2175,6 +2175,7 @@ name = "lrcssync"
 version = "0.3.2"
 dependencies = [
  "lrcs-core",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

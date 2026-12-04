@@ -214,12 +214,13 @@ export function attempts(song) {
  * api: { get(params) -> record|null, search(params) -> [record] }  (LRCLIB /api/get and /api/search)
  * Returns { record, score, confidence: 'high'|'medium', alternatives, tried } or { record: null, ... }.
  */
-export async function matchSong(song, api, { preferSynced = true, minScore = 0.72, maxSearches = 6 } = {}) {
+export async function matchSong(song, api, { preferSynced = true, minScore = 0.72, maxSearches = 6, extra = [], offline = false } = {}) {
   const s = { ...song, title: song.title || '', artist: isNoArtist(song.artist) ? '' : (song.artist || '') };
   if (!s.title) return { record: null, reason: 'no title' };
   const seen = new Map();
   const consider = r => { if (r && r.id != null && !seen.has(r.id)) seen.set(r.id, r); };
   let tried = 0;
+  for (const r of extra) consider(r);
 
   const best = () => {
     let top = null;
@@ -233,7 +234,7 @@ export async function matchSong(song, api, { preferSynced = true, minScore = 0.7
   const good = b => b && b.score >= minScore + 0.12 && (!preferSynced || b.synced) && (b.diff == null || b.diff <= 2) && !censored(b.record);
 
   // 1. exact lookups (fast, cached on LRCLIB's side)
-  if (s.duration > 0 && s.artist) {
+  if (!offline && s.duration > 0 && s.artist) {
     const tries = [{ track_name: cleanTitle(s.title), artist_name: mainArtist(s.artist) }];
     if (s.title !== cleanTitle(s.title) || s.artist !== mainArtist(s.artist)) tries.push({ track_name: s.title, artist_name: s.artist });
     for (const p of tries) {
@@ -243,7 +244,7 @@ export async function matchSong(song, api, { preferSynced = true, minScore = 0.7
     }
   }
   // 2. searches until something good turns up
-  if (!good(best())) {
+  if (!offline && !good(best())) {
     let n = 0;
     for (const p of attempts(s)) {
       // past the usual searches, only keep going while nothing at all has turned up (typos)

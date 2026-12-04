@@ -68,3 +68,17 @@ export async function wasmRead(audioBytes) {
     x.dealloc(a, audioBytes.length);
   }
 }
+
+/** Tags, length and whether lyrics are embedded: { title, artist, album, albumArtist, track, duration, lyrics }. */
+export async function wasmInfo(audioBytes) {
+  const x = await exportsReady();
+  const a = put(x, audioBytes);
+  try {
+    const code = x.info(a, audioBytes.length);
+    const out = new TextDecoder().decode(takeOut(x));
+    if (code !== 0) throw new Error(out || "Couldn't read this file");
+    return JSON.parse(out);
+  } finally {
+    x.dealloc(a, audioBytes.length);
+  }
+}

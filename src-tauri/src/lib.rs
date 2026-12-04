@@ -1,3 +1,4 @@
+mod library;
 use std::borrow::Cow;
 
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -111,7 +112,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![analyze, embed_lyrics, read_lyrics, open_genius, genius_lyrics])
+        .invoke_handler(tauri::generate_handler![library::library_scan, library::library_info, library::library_write, analyze, embed_lyrics, read_lyrics, open_genius, genius_lyrics])
         .run(tauri::generate_context!())
         .expect("error while running LRCSSync");
 }

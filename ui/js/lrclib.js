@@ -52,3 +52,43 @@ export function rank(results, durationSec) {
     return ca - cb || sa - sb || diff(a) - diff(b);
   });
 }
+
+// ---------------- batch client for the Library tool ----------------
+// /api/get and /api/search as the matcher wants them, with a memory cache and a shared pause when LRCLIB says
+// "too many requests", so a big library doesn't hammer the server.
+let pauseUntil = 0;
+const cache = new Map();
+
+async function getBatch(path) {
+  if (cache.has(path)) return cache.get(path);
+  const p = (async () => {
+    const headers = isApp() ? { 'User-Agent': UA } : {};
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const wait = pauseUntil - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      let res;
+      try { res = await httpFetch(API + path, { method: 'GET', headers }); }
+      catch (e) { if (attempt === 3) throw e; await new Promise(r => setTimeout(r, 600 * (attempt + 1))); continue; }
+      if (res.status === 404) return null;
+      if (res.ok) return res.json();
+      if (res.status === 429 || res.status >= 500) {
+        const ra = +(res.headers.get && res.headers.get('retry-after')) || 2 * (attempt + 1);
+        pauseUntil = Math.max(pauseUntil, Date.now() + ra * 1000);
+        continue;
+      }
+      throw new Error(`LRCLIB HTTP ${res.status}`);
+    }
+    const e = new Error('LRCLIB is busy right now. Try again in a minute.');
+    e.fatal = true;
+    throw e;
+  })();
+  cache.set(path, p);
+  p.catch(() => cache.delete(path));
+  if (cache.size > 5000) cache.delete(cache.keys().next().value);
+  return p;
+}
+
+export const lrclibApi = {
+  get: p => getBatch('/get?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]))),
+  search: async p => (await getBatch('/search?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v != null)))) || [],
+};

@@ -14,6 +14,7 @@ import { transcribe, MODELS } from './asr.js';
 import { identify } from './identify.js';
 import { searchGenius, fetchGeniusLyrics, openGeniusWindow, geniusAvailable } from './genius.js';
 import { rating, uncensor } from './censor.js';
+import { initLibrary, openLibrary, loadRows } from './libraryui.js';
 import { findSections, instrumentalGaps, audioFeatures, findRepeat, mapLines, secColor } from './sections.js';
 
 const SR = 16000;
@@ -1051,6 +1052,21 @@ $('btnPlay').onclick = togglePlay;
 $('btnTap').onclick = () => tap();
 $('btnOpen').onclick = $('btnOpen2').onclick = async () => openAudio(await P.pickAudio().catch(e => { toast(e.message || String(e)); return null; }));
 $('btnLyrics').onclick = () => openLyricsDialog();
+$('btnLibrary').onclick = () => openLibrary();
+initLibrary({
+  // "Edit" on a Library row: open that song in the editor, with the lyrics found for it
+  openSong: async (row, text) => {
+    try {
+      let file;
+      if (row._h) { const f = await row._h.getFile(); file = { name: f.name, path: null, handle: row._h, bytes: new Uint8Array(await f.arrayBuffer()) }; }
+      else if (row._file) file = { name: row._file.name, path: null, bytes: new Uint8Array(await row._file.arrayBuffer()) };
+      else file = await P.readAudioPath(row.path);
+      $('dlgLibrary').close();
+      await openAudio(file);
+      if (text) replaceDoc(parse(text), { quiet: true });
+    } catch (e) { toast("Couldn't open that song: " + (e.message || e), 5000); }
+  },
+});
 $('btnSave').onclick = save;
 $('btnSyncAll').onclick = () => syncAll();
 $('writeAudio').onclick = () => writeFromAudio();
@@ -1081,6 +1097,8 @@ menu.addEventListener('click', async e => {
   if (act === 'copy') {
     if (!state.doc.lines.length) return toast('Nothing to copy yet');
     toast((await P.copyText(lrcText())) ? 'Copied LRC' : "Couldn't copy");
+  } else if (act === 'library') {
+    openLibrary();
   } else if (act === 'write') {
     writeFromAudio();
   } else if (act === 'fit') {
@@ -1264,4 +1282,4 @@ $('aboutObtainium').onclick = e => { e.preventDefault(); P.openExternal('obtaini
 $('aboutObtainium').hidden = !(P.isApp() && P.isMobile());
 
 // test hooks (used by the browser checks)
-window.lrcsApi = { audio, openAudio, syncAll, writeFromAudio, autoFit, snapAll, listen, copySectionTiming, addBreaks, sectionAction, replaceDoc, parse, tap, nudge, select, seek, setBand, lrcText, undo, redo, timeline };
+window.lrcsApi = { loadRows, openLibrary, audio, openAudio, syncAll, writeFromAudio, autoFit, snapAll, listen, copySectionTiming, addBreaks, sectionAction, replaceDoc, parse, tap, nudge, select, seek, setBand, lrcText, undo, redo, timeline };
