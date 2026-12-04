@@ -22,6 +22,7 @@ A lightweight lyrics timing editor for Windows, macOS, Linux and Android. Open a
 - Edit, insert and delete lines, with undo and redo
 - Save as `.lrc` or embed the lyrics into the song (MP3, FLAC, Ogg, Opus, M4A, WAV)
 - Picks up a `.lrc` next to the song, or lyrics already embedded in it
+- **Library**: finds lyrics for a whole folder or album at once (20-30 songs a second) and embeds them or saves `.lrc` files, picking the right version of each song
 
 ## Download
 
@@ -47,6 +48,8 @@ The builds aren't signed by Apple or Microsoft, so you may get a warning the fir
 
 If a chorus repeats, time the first one, then press **Copy timing** on its header in the list.
 
+For many songs at once, press **Library**, choose a folder (or songs), then **Find lyrics**. Found lyrics are saved as soon as they're found (turn that off to review first). Songs it isn't sure about are listed under "To check" and "Not found".
+
 Press and hold anywhere on the timeline to zoom in while you hold. Keyboard shortcuts are under the menu in the top right.
 
 ## Building from source
@@ -71,6 +74,12 @@ Every push to `main` builds all platforms with GitHub Actions and publishes them
 Web build: `npm run build:web` writes `dist/lrcssync-web.html`.
 
 Tests: `npm test` (editor logic) and `cargo test --manifest-path core/Cargo.toml` (audio analysis).
+
+Accuracy benchmarks (development tools in `scripts/`):
+
+- `node scripts/sim-match.mjs` - how often the right lyrics are picked for a simulated messy library
+- `node scripts/sim-align.mjs` - Sync all on simulated speech-model output
+- `scripts/bench-audio/` - test songs (sung lyrics over a generated band) run through the real speech model; see the comments at the top of each file
 
 ## Credits
 

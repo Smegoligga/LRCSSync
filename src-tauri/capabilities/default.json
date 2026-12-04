@@ -8,6 +8,9 @@
   "permissions": [
     "core:default",
     "allow-analyze",
+    "allow-library-scan",
+    "allow-library-info",
+    "allow-library-write",
     "allow-embed-lyrics",
     "allow-read-lyrics",
     "allow-open-genius",

@@ -7,13 +7,14 @@ import { History } from './history.js';
 import { Timeline } from './timeline.js';
 import * as P from './platform.js';
 import { Player } from './player.js';
-import { alignLines, wordsToLines } from './align.js';
+import { alignLines, wordsToLines, snapLines } from './align.js';
 import { replaceAll, countMatches } from './replace.js';
-import { fitTiming, applyFit } from './fit.js';
+import { fitTiming, applyFit, refineFit } from './fit.js';
 import { transcribe, MODELS } from './asr.js';
 import { identify } from './identify.js';
 import { searchGenius, fetchGeniusLyrics, openGeniusWindow, geniusAvailable } from './genius.js';
 import { rating, uncensor } from './censor.js';
+import { initLibrary, openLibrary, loadRows } from './libraryui.js';
 import { findSections, instrumentalGaps, audioFeatures, findRepeat, mapLines, secColor } from './sections.js';
 
 const SR = 16000;
@@ -30,7 +31,8 @@ const state = {
   snap: P.load('snap', true), ripple: P.load('ripple', false), loop: false, follow: P.load('follow', true),
   tapComp: P.load('tapComp', 0), snapPx: P.load('snapPx', 10), gapSec: P.load('gapSec', 4),
   sections: [], gaps: [], feat: null,
-  model: P.load('model', 'base'), lang: P.load('lang', ''), asrCache: null,
+  // Small is far more accurate; phones get Base (smaller, faster)
+  model: P.load('model', P.isMobile() ? 'base' : 'small'), lang: P.load('lang', ''), asrCache: null,
   dirty: false, version: '',
 };
 window.lrcs = state; // handy for debugging
@@ -649,10 +651,13 @@ async function save() {
 /** Shifts/stretches timed lyrics to this recording when that clearly fits better (extended intros etc.). */
 function autoFit({ hintSec = 0, quiet = false } = {}) {
   if (!state.voice || !state.doc.lines.some(l => l.t != null)) return false;
-  const f = fitTiming(state.doc.lines, state.voice.level, state.spec.hop * 1000, { durationHintMs: Math.abs(hintSec) * 1000 });
+  let f = fitTiming(state.doc.lines, state.voice.level, state.spec.hop * 1000, { durationHintMs: Math.abs(hintSec) * 1000 });
+  if (f.better) f = refineFit(state.doc.lines, state.voice.starts, f);
   if (!f.better) { if (!quiet && hintSec) toast('The timing already fits this recording', 2500); return false; }
   history.push(state.doc);
   for (const l of state.doc.lines) l.t = applyFit(l.t, f);
+  // the fit moves everything together; each line then goes onto the start of singing nearest to it
+  snapLines(state.doc.lines, state.voice, 600, nearestSnap);
   setDirty(true);
   renderList();
   timeline.request();
@@ -664,18 +669,7 @@ function autoFit({ hintSec = 0, quiet = false } = {}) {
 
 /** Nudges line starts onto the nearest start of singing. */
 function snapAll(radius = 220) {
-  if (!state.voice) return 0;
-  let moved = 0, last = -Infinity;
-  for (const l of state.doc.lines) {
-    if (l.t == null) continue;
-    if (l.text) {
-      const s = nearestSnap(state.voice.starts, l.t, radius, radius * 0.7) ?? nearestSnap(state.voice.snaps, l.t, radius * 0.6, radius * 0.4);
-      if (s != null && s > last + 50 && s !== l.t) { l.t = s; moved++; }
-    }
-    if (l.t <= last) l.t = last + 50;
-    last = l.t;
-  }
-  return moved;
+  return snapLines(state.doc.lines, state.voice, radius, nearestSnap);
 }
 
 /** Transcribes the song with progress and a cancel button. Cached per song and model. */
@@ -687,7 +681,7 @@ async function listen({ onChunk } = {}) {
   const started = Date.now();
   try {
     const words = await transcribe(state.pcm, {
-      model: state.model, language: state.lang || null, signal: ctl,
+      model: state.model, language: state.lang || null, signal: ctl, regions: state.voice ? state.voice.regions : null,
       onProgress: p => {
         if (ctl.aborted) return;
         if (p.phase === 'download' && p.total) busy(`Downloading the speech model (first time only)... ${Math.round(p.done / 1e6)} / ${Math.round(p.total / 1e6)} MB`, { progress: p.done / p.total, cancel: cancelRequested });
@@ -1051,6 +1045,21 @@ $('btnPlay').onclick = togglePlay;
 $('btnTap').onclick = () => tap();
 $('btnOpen').onclick = $('btnOpen2').onclick = async () => openAudio(await P.pickAudio().catch(e => { toast(e.message || String(e)); return null; }));
 $('btnLyrics').onclick = () => openLyricsDialog();
+$('btnLibrary').onclick = () => openLibrary();
+initLibrary({
+  // "Edit" on a Library row: open that song in the editor, with the lyrics found for it
+  openSong: async (row, text) => {
+    try {
+      let file;
+      if (row._h) { const f = await row._h.getFile(); file = { name: f.name, path: null, handle: row._h, bytes: new Uint8Array(await f.arrayBuffer()) }; }
+      else if (row._file) file = { name: row._file.name, path: null, bytes: new Uint8Array(await row._file.arrayBuffer()) };
+      else file = await P.readAudioPath(row.path);
+      $('dlgLibrary').close();
+      await openAudio(file);
+      if (text) replaceDoc(parse(text), { quiet: true });
+    } catch (e) { toast("Couldn't open that song: " + (e.message || e), 5000); }
+  },
+});
 $('btnSave').onclick = save;
 $('btnSyncAll').onclick = () => syncAll();
 $('writeAudio').onclick = () => writeFromAudio();
@@ -1081,6 +1090,8 @@ menu.addEventListener('click', async e => {
   if (act === 'copy') {
     if (!state.doc.lines.length) return toast('Nothing to copy yet');
     toast((await P.copyText(lrcText())) ? 'Copied LRC' : "Couldn't copy");
+  } else if (act === 'library') {
+    openLibrary();
   } else if (act === 'write') {
     writeFromAudio();
   } else if (act === 'fit') {
@@ -1264,4 +1275,4 @@ $('aboutObtainium').onclick = e => { e.preventDefault(); P.openExternal('obtaini
 $('aboutObtainium').hidden = !(P.isApp() && P.isMobile());
 
 // test hooks (used by the browser checks)
-window.lrcsApi = { audio, openAudio, syncAll, writeFromAudio, autoFit, snapAll, listen, copySectionTiming, addBreaks, sectionAction, replaceDoc, parse, tap, nudge, select, seek, setBand, lrcText, undo, redo, timeline };
+window.lrcsApi = { loadRows, openLibrary, audio, openAudio, syncAll, writeFromAudio, autoFit, snapAll, listen, copySectionTiming, addBreaks, sectionAction, replaceDoc, parse, tap, nudge, select, seek, setBand, lrcText, undo, redo, timeline };

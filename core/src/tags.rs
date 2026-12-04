@@ -65,6 +65,86 @@ pub fn read_lyrics(audio: &[u8]) -> Option<String> {
     None
 }
 
+/// What the library list needs to know about a song file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackInfo {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: String,
+    pub track: u32,
+    pub duration_ms: u64,
+    /// "synced", "plain" or "" for none
+    pub lyrics: String,
+}
+
+fn lyrics_kind(text: &str) -> &'static str {
+    let synced = text.lines().any(|l| {
+        let l = l.trim_start();
+        l.len() > 6 && l.as_bytes()[0] == b'[' && l.as_bytes()[1].is_ascii_digit() && l[1..].contains(':')
+            && l[1..l.find(']').unwrap_or(1)].chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.')
+    });
+    if synced { "synced" } else if text.trim().is_empty() { "" } else { "plain" }
+}
+
+/// Tags, length and whether lyrics are embedded, read from any seekable source (only the parts needed are read).
+pub fn track_info<R: std::io::Read + std::io::Seek>(reader: R) -> Result<TrackInfo, String> {
+    let tagged = Probe::new(std::io::BufReader::new(reader))
+        .guess_file_type()
+        .map_err(|e| e.to_string())?
+        .read()
+        .map_err(|e| e.to_string())?;
+    let mut info = TrackInfo { duration_ms: tagged.properties().duration().as_millis() as u64, ..Default::default() };
+    let get = |k: ItemKey| -> String {
+        // primary tag first, then any other
+        tagged.primary_tag().and_then(|t| t.get_string(k).map(str::to_string))
+            .or_else(|| tagged.tags().iter().find_map(|t| t.get_string(k).map(str::to_string)))
+            .unwrap_or_default()
+    };
+    info.title = get(ItemKey::TrackTitle);
+    info.artist = get(ItemKey::TrackArtist);
+    info.album = get(ItemKey::AlbumTitle);
+    info.album_artist = get(ItemKey::AlbumArtist);
+    info.track = get(ItemKey::TrackNumber).split('/').next().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+    for tag in tagged.tags() {
+        for k in [ItemKey::Lyrics, ItemKey::UnsyncLyrics] {
+            if let Some(v) = tag.get_string(k) {
+                let kind = lyrics_kind(v);
+                if kind == "synced" || (kind == "plain" && info.lyrics.is_empty()) {
+                    info.lyrics = kind.to_string();
+                }
+            }
+        }
+    }
+    Ok(info)
+}
+
+/// Writes lyrics into an open file in place (opened for reading and writing). Other tags are kept.
+pub fn embed_lyrics_in_file(file: &mut std::fs::File, lyrics: &str) -> Result<(), String> {
+    use std::io::{Seek, SeekFrom};
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let mut tagged = Probe::new(std::io::BufReader::new(&mut *file))
+        .guess_file_type()
+        .map_err(|e| e.to_string())?
+        .read()
+        .map_err(|e| format!("Can't read this file's tags: {e}"))?;
+    let tt = target_type(tagged.file_type(), tagged.primary_tag_type());
+    if !matches!(tagged.file_type().tag_support(tt), TagSupport::ReadWrite) {
+        return Err("This file type can't hold lyrics".into());
+    }
+    if tagged.tag(tt).is_none() {
+        tagged.insert_tag(Tag::new(tt));
+    }
+    let tag = tagged.tag_mut(tt).unwrap();
+    tag.remove_key(ItemKey::Lyrics);
+    tag.remove_key(ItemKey::UnsyncLyrics);
+    if !tag.insert_text(lyrics_key(tt), lyrics.trim_end().replace("\r\n", "\n")) {
+        return Err("Couldn't add lyrics to this file's tags".into());
+    }
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    tagged.save_to(file, WriteOptions::default()).map_err(|e| format!("Couldn't write the tags: {e}"))
+}
+
 /// Frames the request body used by the app: u32 LE lyrics length, lyrics (UTF-8), audio bytes.
 pub fn split_request(body: &[u8]) -> Result<(String, &[u8]), String> {
     if body.len() < 4 {
@@ -108,6 +188,34 @@ mod tests {
     #[test] fn opus() { check("t.opus"); }
     #[test] fn m4a() { check("t.m4a"); }
     #[test] fn wav() { check("t.wav"); }
+
+    #[test]
+    fn info_and_in_place_embed() {
+        for name in ["t.mp3", "t.flac", "t.ogg", "t.opus", "t.m4a", "t.wav"] {
+            let src = format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
+            let dir = std::env::temp_dir().join(format!("lrcs-test-{}-{name}", std::process::id()));
+            std::fs::copy(&src, &dir).unwrap();
+            let info = track_info(std::fs::File::open(&dir).unwrap()).unwrap();
+            assert_eq!(info.title, "Tone", "{name}");
+            if name != "t.opus" { assert_eq!(info.artist, "Tester", "{name}"); } // the opus sample only has a title
+            assert!((900..=1100).contains(&info.duration_ms), "{name}: {}", info.duration_ms);
+            assert_eq!(info.lyrics, "", "{name}");
+            let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&dir).unwrap();
+            embed_lyrics_in_file(&mut f, LRC).unwrap_or_else(|e| panic!("{name}: {e}"));
+            drop(f);
+            let info = track_info(std::fs::File::open(&dir).unwrap()).unwrap();
+            assert_eq!(info.lyrics, "synced", "{name}");
+            assert_eq!(info.title, "Tone", "{name} kept its title");
+            // a second, shorter write must not leave old bytes behind
+            let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&dir).unwrap();
+            embed_lyrics_in_file(&mut f, "just text").unwrap();
+            drop(f);
+            let bytes = std::fs::read(&dir).unwrap();
+            assert_eq!(read_lyrics(&bytes).as_deref(), Some("just text"), "{name}");
+            assert_eq!(track_info(std::fs::File::open(&dir).unwrap()).unwrap().lyrics, "plain", "{name}");
+            let _ = std::fs::remove_file(&dir);
+        }
+    }
 
     #[test]
     fn rejects_garbage() {

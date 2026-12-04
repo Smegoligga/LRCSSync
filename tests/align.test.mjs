@@ -99,7 +99,7 @@ test('words to lines: breaks where singing starts again after a breath', () => {
   const said = 'we were young we were free';
   const w = said.split(' ').map((t, i) => ({ text: t, start: i * 300 + (i >= 3 ? 150 : 0), end: i * 300 + 260 + (i >= 3 ? 150 : 0) }));
   assert.deepEqual(wordsToLines(w).map(l => l.text), ['We were young we were free']);
-  assert.deepEqual(wordsToLines(w, { starts: [0, 1040] }).map(l => [l.t, l.text]), [[0, 'We were young'], [1050, 'We were free']]);
+  assert.deepEqual(wordsToLines(w, { starts: [0, 1040] }).map(l => [l.t, l.text]), [[0, 'We were young'], [1040, 'We were free']]);
 });
 
 // --- with a map of where the singing is ---
@@ -151,4 +151,25 @@ test('unheard lines at the very start are stepped back through the singing', () 
   const regions = sung(lyr, starts);
   const r = alignLines(lyr.map(text => ({ text })), words, { voice: { regions, starts: regions.map(x => x[0]), onsets: [] } });
   assert.ok(Math.abs(r[0].t - 3000) <= 400 && Math.abs(r[1].t - 5000) <= 400, JSON.stringify(r.map(x => x.t)));
+});
+
+import { findLoop } from '../ui/js/asr.js';
+test('finds speech-model loops, leaves real repeats', () => {
+  const W = (s, t0 = 0, step = 300) => s.split(' ').map((text, i) => ({ text, start: t0 + i * step, end: t0 + i * step + 250 }));
+  const looped = W("we keep it going we're all right, right? we're all right, right? we're all right, right? we're all right, right?");
+  const f = findLoop(looped);
+  assert.equal(f.keep, 8); // one copy of "we're all right, right?" is kept
+  assert.equal(f.at, looped[8].start);
+  assert.equal(findLoop(W('na na na na and the chorus comes back')), null); // 4 x "na" is fine (under 6 words)
+  assert.equal(findLoop(W('hold on hold on to me now')), null);
+  const squeezed = [...W('one two three'), ...Array.from({ length: 6 }, (_, i) => ({ text: 'x' + i, start: 5000 + i * 10, end: 5000 + i * 10 }))];
+  assert.equal(findLoop(squeezed).keep, 3);
+});
+
+import { refineFit } from '../ui/js/fit.js';
+test('refineFit lands line starts on starts of singing', () => {
+  const lines = [1000, 4000, 8000, 12000, 15500].map((t, i) => ({ t, text: 'line ' + i }));
+  const starts = lines.map(l => l.t + 7430); // the real recording: 7.43 s later
+  const f = refineFit(lines, starts, { offset: 7000, scale: 1, better: true });
+  assert.ok(Math.abs(f.offset - 7430) <= 10, JSON.stringify(f));
 });

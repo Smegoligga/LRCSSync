@@ -14,6 +14,7 @@
     <div class="actions">
       <button id="btnOpen" title="Open song (Ctrl+O)">Open song</button>
       <button id="btnLyrics" title="Get lyrics">Lyrics</button>
+      <button id="btnLibrary" title="Find lyrics for a whole folder or album at once">Library</button>
       <button id="btnSyncAll" class="sync" title="Time every line automatically from the audio">Sync all</button>
       <button id="btnEmbed" title="Write the lyrics into the song file">Embed</button>
       <button id="btnSave" class="primary" title="Save .lrc (Ctrl+S)">Save .lrc</button>
@@ -22,6 +23,7 @@
       </button>
       <div class="menu" id="menu" hidden>
         <button data-act="embed">Embed lyrics in the song</button>
+        <button data-act="library">Library: lyrics for many songs</button>
         <button data-act="write">Write lyrics from the audio</button>
         <button data-act="fit">Fit timing to this recording</button>
         <button data-act="breaks">Add breaks for instrumental parts</button>
@@ -99,6 +101,33 @@
       <button id="busyCancel" hidden>Cancel</button>
     </div>
   </div>
+
+  <dialog id="dlgLibrary" class="wide">
+    <form method="dialog" class="dlg-head"><h2>Library</h2><button class="icon" aria-label="Close" value="close"><svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg></button></form>
+    <div class="lib-bar">
+      <button id="libFolder" class="primary">Choose folder</button>
+      <button id="libFiles">Choose songs</button>
+      <label class="sel">Save as <select id="libMode"><option value="embed">Embedded in the song</option><option value="lrc">.lrc next to the song</option><option value="both">Both</option></select></label>
+      <label class="sel" title="How many songs are looked up at the same time">At once <select id="libConc"><option>4</option><option>8</option><option>16</option><option>24</option></select></label>
+    </div>
+    <div class="lib-bar">
+      <label class="chk"><input type="checkbox" id="libSkip"> Skip songs that already have lyrics</label>
+      <label class="chk"><input type="checkbox" id="libAuto"> Save as soon as found</label>
+      <label class="chk"><input type="checkbox" id="libPlain"> Use plain lyrics when there are no synced ones</label>
+    </div>
+    <div class="lib-run">
+      <button id="libStart" class="primary" disabled>Find lyrics</button>
+      <button id="libStop" hidden>Stop</button>
+      <button id="libSaveAll" disabled>Save found</button>
+      <button id="libZip" hidden>Download .lrc files</button>
+      <div class="bar"><div id="libFill"></div></div>
+    </div>
+    <p class="muted small" id="libStats">Pick a folder or some songs.</p>
+    <div class="lib-filters" id="libFilters">
+      <button class="fchip active" data-f="all">All</button><button class="fchip" data-f="found">Found</button><button class="fchip" data-f="check">To check</button><button class="fchip" data-f="missing">Not found</button><button class="fchip" data-f="has">Had lyrics</button>
+    </div>
+    <div class="lib-list" id="libList"></div>
+  </dialog>
 
   <dialog id="dlgLyrics">
     <form method="dialog" class="dlg-head"><h2>Lyrics</h2><button class="icon" aria-label="Close" value="close"><svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg></button></form>

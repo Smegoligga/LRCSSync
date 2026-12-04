@@ -79,9 +79,13 @@ function timeAtSung(regions, cum, a) {
  *  - an absurdly long word is assumed to end on time and last about as long as the others.
  */
 function wordStart(w, med, regions) {
-  if (regions && regions.length && regionAt(regions, w.start) < 0) {
+  if (regions && regions.length) {
+    const inside = regionAt(regions, w.start);
     const r = regions[regionAfter(regions, w.start)];
-    if (r && r[0] <= Math.max(w.end - 60, w.start + 1)) return r[0];
+    // starts in a gap: the word begins where the singing does, if that is inside the word
+    if (inside < 0 && r && r[0] <= Math.max(w.end - 60, w.start + 1)) return r[0];
+    // starts in the tail of the previous phrase but runs over a gap into the next one (stretched backwards)
+    if (inside >= 0 && r && regions[inside][1] < r[0] && r[0] <= w.end + 50 && w.end - w.start > 1.3 * med) return r[0];
   }
   const dur = w.end - w.start;
   if (dur > Math.max(2.5 * med, 900)) return w.end - Math.round(1.5 * med);
@@ -131,7 +135,8 @@ export function alignLines(lines, words, { voice = null } = {}) {
   }
 
   // Per line: where its first heard word really starts, stepped back for the words before it nobody heard
-  const perLine = lines.map(() => ({ count: 0, matched: 0, first: null, strong: 0 }));
+  const perLine = lines.map(() => ({ count: 0, matched: 0, first: null, strong: 0, cands: [] }));
+  const vstarts = voice && voice.starts && voice.starts.length ? voice.starts : null;
   let prevEnd = 0; // end of the last heard word of the lines before
   let lineLast = -1, curLine = -1;
   for (let k = 0; k < n; k++) {
@@ -144,7 +149,7 @@ export function alignLines(lines, words, { voice = null } = {}) {
     pl.matched++;
     if (L[k].length >= 4 || L[k] === w.n && L[k].length >= 3) pl.strong++;
     lineLast = match[k];
-    if (pl.first != null) continue;
+    if (pl.cands.length >= 4) continue;
     const before = k - pl.startK;
     const ws = wordStart(w, med, regions);
     const wordMs = Math.max(150, Math.min(600, Math.min((w.end - w.start) || med, 1.5 * med)));
@@ -154,7 +159,24 @@ export function alignLines(lines, words, { voice = null } = {}) {
       const ri = regionAt(regions, ws);
       if (ri >= 0 && t < regions[ri][0] && regionAt(regions, t) < 0) t = regions[ri][0];
     }
-    pl.first = Math.max(0, t, prevEnd);
+    if (vstarts && before) {
+      // words before this one weren't heard: the line likely starts where the singing before this word starts
+      const j = lowerBound(vstarts, ws - 90) - 1;
+      if (j >= 0 && vstarts[j] >= ws - (before + 1.5) * Math.max(wordMs, med) - 400 && vstarts[j] > prevEnd) t = vstarts[j];
+    }
+    pl.cands.push({ t: Math.max(0, t, prevEnd), w: ws, strong: L[k].length >= 4 });
+    if (pl.first == null) pl.first = pl.cands[0].t;
+  }
+  // A line's start must agree with its other matched words: a lone common word ("the", "I") matched in the
+  // previous line pulls the start seconds early, so trust the first start that another word backs up.
+  for (const pl of perLine) {
+    const c = pl.cands;
+    if (c.length < 2) continue;
+    const ok = i => c.some((o, j) => j !== i && Math.abs(o.t - c[i].t) <= 900 + 250 * Math.abs(j - i));
+    let pick = c.findIndex((x, i) => ok(i));
+    // the first word sits far before all the others: drop it
+    if (pick > 0 && c[0].w < c[pick].w - 1800) pl.first = c[pick].t;
+    else if (pick === -1 && c.length >= 3) pl.first = c[1].t;
   }
   perLine.forEach((pl, i) => {
     if (!pl.count || pl.first == null) return;
@@ -212,6 +234,39 @@ export function alignLines(lines, words, { voice = null } = {}) {
   }
   res.forEach(r => { delete r.weak; });
 
+  // Runs of unheard lines between two heard ones: when the singing between them starts again often enough,
+  // give the lines those starts in order, choosing the set closest to the guesses
+  const placed = new Set();
+  if (voice && guessed.length && voice.starts && voice.starts.length) {
+    const g = new Set(guessed);
+    for (let i = 0; i < res.length; i++) {
+      if (!g.has(i)) continue;
+      let j = i;
+      while (j + 1 < res.length && g.has(j + 1)) j++;
+      const run = []; for (let k = i; k <= j; k++) run.push(k);
+      let a = null, b = null;
+      for (let k = i - 1; k >= 0; k--) if (res[k].t != null && !g.has(k)) { a = res[k].t; break; }
+      for (let k = j + 1; k < res.length; k++) if (res[k].t != null && !g.has(k)) { b = res[k].t; break; }
+      const lo = a == null ? -Infinity : a + 600, hi = b == null ? Infinity : b - 400;
+      const cand = voice.starts.filter(x => x > lo && x < hi);
+      const m = run.length;
+      if (cand.length >= m && cand.length <= m + 3) {
+        // DP: pick m increasing starts minimising the distance to each line's guess
+        const n2 = cand.length, INF = 1e18;
+        const D = Array.from({ length: m + 1 }, () => new Float64Array(n2 + 1).fill(INF));
+        for (let q = 0; q <= n2; q++) D[0][q] = 0;
+        for (let p2 = 1; p2 <= m; p2++) for (let q = 1; q <= n2; q++) {
+          D[p2][q] = Math.min(D[p2][q - 1], D[p2 - 1][q - 1] + Math.abs(cand[q - 1] - res[run[p2 - 1]].t));
+        }
+        const pickIdx = [];
+        for (let p2 = m, q = n2; p2 > 0;) { if (D[p2][q] === D[p2][q - 1] && q > p2) q--; else { pickIdx.unshift(q - 1); p2--; q--; } }
+        const cost = D[m][n2] / m;
+        if (cost < 2500) { run.forEach((k, idx) => { res[k].t = Math.round(cand[pickIdx[idx]]); placed.add(k); }); }
+      }
+      i = j;
+    }
+  }
+
   // Move each guessed line onto a start of singing near its guess (kept in order, never past a heard neighbour)
   if (voice && guessed.length) {
     const starts = voice.starts && voice.starts.length ? voice.starts : (regions || []).map(r => r[0]);
@@ -232,6 +287,7 @@ export function alignLines(lines, words, { voice = null } = {}) {
     const prevT = i => { for (let k = i - 1; k >= 0; k--) if (res[k].t != null) return res[k].t; return -Infinity; };
     const nextE = i => { for (let k = i + 1; k < res.length; k++) if (est[k] != null) return est[k]; return Infinity; };
     for (const i of guessed) {
+      if (placed.has(i)) continue;
       const e = est[i], p = prevT(i), nx = nextE(i);
       const room = Math.min(isFinite(p) ? e - p : 3000, isFinite(nx) ? nx - e : 3000);
       const win = Math.max(150, Math.min(1500, 0.45 * room));
@@ -288,7 +344,14 @@ export function wordsToLines(words, { pauseMs = 650, maxWords = 10, starts = [] 
         lines.push(cur); cur = null;
       }
     }
-    if (!cur) cur = { t: w.start, end: w.end, words: [] };
+    if (!cur) {
+      // the first word of a phrase is often stretched back into the silence before it: the line starts at the
+      // last start of singing inside that word
+      let t = w.start;
+      const k = lowerBound(starts, w.start - 80);
+      for (let j = k; j < starts.length && starts[j] <= w.end - 60; j++) t = starts[j];
+      cur = { t, end: w.end, words: [] };
+    }
     cur.words.push(text);
     cur.end = w.end; cur.lastStart = w.start;
   }
@@ -297,4 +360,23 @@ export function wordsToLines(words, { pauseMs = 650, maxWords = 10, starts = [] 
     t: Math.round(l.t),
     text: l.words.join(' ').replace(/\s+([,.!?])/g, '$1').replace(/^\p{Ll}/u, c => c.toUpperCase()).replace(/[.,]$/, ''),
   }));
+}
+
+/**
+ * Moves line starts onto the nearest start of singing (voice: { starts, snaps } in ms), keeping order.
+ * lines: [{ t, text }] changed in place. Returns how many moved.
+ */
+export function snapLines(lines, voice, radius = 220, nearest) {
+  if (!voice) return 0;
+  let moved = 0, last = -Infinity;
+  for (const l of lines) {
+    if (l.t == null) continue;
+    if (l.text) {
+      const s = nearest(voice.starts, l.t, radius, radius * 0.7) ?? nearest(voice.snaps, l.t, radius * 0.6, radius * 0.4);
+      if (s != null && s > last + 50 && s !== l.t) { l.t = s; moved++; }
+    }
+    if (l.t <= last) l.t = last + 50;
+    last = l.t;
+  }
+  return moved;
 }
