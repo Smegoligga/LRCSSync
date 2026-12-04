@@ -6,8 +6,8 @@ const CDN = `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${LIB_VERSIO
 
 export const MODELS = {
   tiny: { id: 'Xenova/whisper-tiny', label: 'Tiny (about 40 MB, fastest, often wrong on music)' },
-  base: { id: 'Xenova/whisper-base', label: 'Base (about 80 MB)' },
-  small: { id: 'Xenova/whisper-small', label: 'Small (about 250 MB, most accurate)' },
+  base: { id: 'Xenova/whisper-base', label: 'Base (about 80 MB, good, faster)' },
+  small: { id: 'Xenova/whisper-small', label: 'Small (about 250 MB, most accurate, slower)' },
 };
 
 function config() {

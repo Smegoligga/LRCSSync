@@ -31,7 +31,7 @@ const state = {
   snap: P.load('snap', true), ripple: P.load('ripple', false), loop: false, follow: P.load('follow', true),
   tapComp: P.load('tapComp', 0), snapPx: P.load('snapPx', 10), gapSec: P.load('gapSec', 4),
   sections: [], gaps: [], feat: null,
-  model: P.load('model', 'base'), lang: P.load('lang', ''), asrCache: null,
+  model: P.load('model', P.isMobile() ? 'base' : 'small'), // Small is far more accurate; phones get Base (smaller, faster) lang: P.load('lang', ''), asrCache: null,
   dirty: false, version: '',
 };
 window.lrcs = state; // handy for debugging
