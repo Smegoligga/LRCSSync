@@ -79,9 +79,13 @@ function timeAtSung(regions, cum, a) {
  *  - an absurdly long word is assumed to end on time and last about as long as the others.
  */
 function wordStart(w, med, regions) {
-  if (regions && regions.length && regionAt(regions, w.start) < 0) {
+  if (regions && regions.length) {
+    const inside = regionAt(regions, w.start);
     const r = regions[regionAfter(regions, w.start)];
-    if (r && r[0] <= Math.max(w.end - 60, w.start + 1)) return r[0];
+    // starts in a gap: the word begins where the singing does, if that is inside the word
+    if (inside < 0 && r && r[0] <= Math.max(w.end - 60, w.start + 1)) return r[0];
+    // starts in the tail of the previous phrase but runs over a gap into the next one (stretched backwards)
+    if (inside >= 0 && r && regions[inside][1] < r[0] && r[0] <= w.end - 60 && w.end - w.start > 1.3 * med) return r[0];
   }
   const dur = w.end - w.start;
   if (dur > Math.max(2.5 * med, 900)) return w.end - Math.round(1.5 * med);
@@ -288,7 +292,14 @@ export function wordsToLines(words, { pauseMs = 650, maxWords = 10, starts = [] 
         lines.push(cur); cur = null;
       }
     }
-    if (!cur) cur = { t: w.start, end: w.end, words: [] };
+    if (!cur) {
+      // the first word of a phrase is often stretched back into the silence before it: the line starts at the
+      // last start of singing inside that word
+      let t = w.start;
+      const k = lowerBound(starts, w.start - 80);
+      for (let j = k; j < starts.length && starts[j] <= w.end - 60; j++) t = starts[j];
+      cur = { t, end: w.end, words: [] };
+    }
     cur.words.push(text);
     cur.end = w.end; cur.lastStart = w.start;
   }
@@ -297,4 +308,23 @@ export function wordsToLines(words, { pauseMs = 650, maxWords = 10, starts = [] 
     t: Math.round(l.t),
     text: l.words.join(' ').replace(/\s+([,.!?])/g, '$1').replace(/^\p{Ll}/u, c => c.toUpperCase()).replace(/[.,]$/, ''),
   }));
+}
+
+/**
+ * Moves line starts onto the nearest start of singing (voice: { starts, snaps } in ms), keeping order.
+ * lines: [{ t, text }] changed in place. Returns how many moved.
+ */
+export function snapLines(lines, voice, radius = 220, nearest) {
+  if (!voice) return 0;
+  let moved = 0, last = -Infinity;
+  for (const l of lines) {
+    if (l.t == null) continue;
+    if (l.text) {
+      const s = nearest(voice.starts, l.t, radius, radius * 0.7) ?? nearest(voice.snaps, l.t, radius * 0.6, radius * 0.4);
+      if (s != null && s > last + 50 && s !== l.t) { l.t = s; moved++; }
+    }
+    if (l.t <= last) l.t = last + 50;
+    last = l.t;
+  }
+  return moved;
 }

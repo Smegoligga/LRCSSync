@@ -60,3 +60,33 @@ export function fitTiming(lines, level, hopMs, { maxShiftMs = 90000, durationHin
 
 /** New times after a fit. */
 export function applyFit(t, fit) { return t == null ? null : Math.max(0, Math.round(t * fit.scale + fit.offset)); }
+
+/**
+ * Fine-tunes a fit so line starts land on detected starts of singing (starts: sorted ms). The rough fit lines up
+ * where the singing is; this lines up where each line begins. Returns a new fit.
+ */
+export function refineFit(lines, starts, fit, { spanMs = 1200 } = {}) {
+  if (!starts || starts.length < 3) return fit;
+  const ts = lines.filter(l => l.t != null && l.text).map(l => l.t);
+  if (ts.length < 3) return fit;
+  const near = x => {
+    let lo = 0, hi = starts.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m] < x) lo = m + 1; else hi = m; }
+    let d = Infinity;
+    if (lo < starts.length) d = starts[lo] - x;
+    if (lo > 0) d = Math.min(d, x - starts[lo - 1]);
+    return d;
+  };
+  const score = (scale, off) => { let s = 0; for (const t of ts) { const d = near(t * scale + off); s += Math.exp(-((d / 70) ** 2)); } return s; };
+  let best = { ...fit, refined: score(fit.scale, fit.offset) };
+  const scales = fit.scale === 1 ? [1] : Array.from({ length: 13 }, (_, i) => fit.scale - 0.006 + i * 0.001);
+  for (const sc of scales) {
+    // keep the middle of the song where the rough fit put it when the stretch changes
+    const mid = ts[ts.length >> 1], base = fit.offset + mid * (fit.scale - sc);
+    for (let off = base - spanMs; off <= base + spanMs; off += 10) {
+      const s = score(sc, off);
+      if (s > best.refined + 1e-9) best = { ...fit, scale: sc, offset: off, refined: s };
+    }
+  }
+  return best;
+}
