@@ -164,7 +164,7 @@ function chip(r) {
   let l = LABEL[r.status] || '';
   if ((r.status === 'found' || r.status === 'check' || r.status === 'saved') && r.match) l = (r.status === 'saved' ? 'Saved' : r.status === 'check' ? 'Check' : 'Found') + (r.synced ? ' · synced' : ' · text');
   l = l || (r.lyrics ? 'Has lyrics' : r.lrc ? 'Has .lrc' : '');
-  return l ? `<span class="lchip st-${r.status || 'new'}">${esc(l)}</span>` : '<span class="lchip empty"></span>';
+  return l ? `<span class="lchip st-${r.status || 'new'}">${esc(l)}</span>` : '<span class="lchip lnone"></span>';
 }
 
 function rowHtml(r) {
